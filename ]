@@ -1,0 +1,111 @@
+use std::sync::mpsc;
+
+use crate::{
+    Command,
+    grid::{self, Cell, CellState},
+};
+
+pub struct Gui {
+    reciever: mpsc::Receiver<Vec<Cell>>,
+    cmd_sender: mpsc::Sender<Command>,
+    snapshot: Vec<Cell>,
+    cell_size: f32,
+    grid_size: u16,
+    drawing: bool,
+    draw_value: CellState,
+}
+
+impl Gui {
+    pub fn create_gui(
+        reciever: mpsc::Receiver<Vec<Cell>>,
+        cmd_sender: mpsc::Sender<Command>,
+        size: u16,
+    ) -> Self {
+        Self {
+            reciever,
+            cmd_sender,
+            snapshot: grid::create_empty_grid(size),
+            cell_size: 8.0,
+            grid_size: size,
+            drawing: false,
+            draw_value: CellState::Alive,
+        }
+    }
+
+    pub fn draw_grid(&mut self, ui: &mut egui::Ui) {
+        let rows = self.grid_size;
+        let cols = self.grid_size;
+        let size = egui::vec2(cols as f32, rows as f32) * self.cell_size;
+
+        let (canvas, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let painter = ui.painter();
+
+        painter.rect_filled(canvas, 0.0, egui::Color32::BLACK);
+
+        for i in 0..self.snapshot.len() {
+            let cell: &Cell = self.snapshot.get(i).unwrap();
+            if cell.is_alive() {
+                let rect = egui::Rect::from_min_size(
+                    canvas.min + egui::vec2(cell.x as f32, cell.y as f32) * self.cell_size,
+                    egui::vec2(self.cell_size - 1.0, self.cell_size - 1.0),
+                );
+                painter.rect_filled(rect, 0.0, egui::Color32::WHITE);
+            }
+        }
+
+        let pointer_pos = response.interact_pointer_pos();
+
+        let is_primary = !response.secondary_clicked();
+        let is_secondary = response.secondary_clicked();
+
+        if is_primary || is_secondary {
+            println!("Click!");
+            let mut paint_value = CellState::Alive;
+            if is_secondary {
+                paint_value = CellState::Dead
+            }
+
+            if !self.drawing {
+                self.drawing = true;
+                self.draw_value = paint_value
+            }
+
+            if let Some(pos) = pointer_pos {
+                let local = pos - canvas.min;
+                if local.x >= 0.0 && local.y >= 0.0 {
+                    let x = (local.x / self.cell_size) as usize;
+                    let y = (local.y / self.cell_size) as usize;
+                    if x < self.grid_size as usize && y < self.grid_size as usize {
+                        if let Err(e) = self.cmd_sender.send(Command::SetCell(
+                            x as u16,
+                            y as u16,
+                            self.draw_value.clone(),
+                        )) {
+                            eprintln!("Error while sending command! {e}")
+                        }
+                    }
+                }
+            }
+        } else {
+            self.drawing = false;
+        }
+    }
+}
+
+impl eframe::App for Gui {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        loop {
+            match self.reciever.try_recv() {
+                Ok(snapshot) => self.snapshot = snapshot,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+            }
+        }
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.draw_grid(ui);
+        });
+
+        ui.ctx().request_repaint();
+    }
+}
