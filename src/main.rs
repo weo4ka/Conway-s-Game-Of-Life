@@ -21,6 +21,7 @@ pub enum Command {
 pub struct Settings {
     grid_size: usize,
     default_tickrate_ms: u64,
+    default_zoom: f32,
     background_color: egui::Color32,
     alive_cell_color: egui::Color32,
     grid_color: egui::Color32,
@@ -30,9 +31,10 @@ fn main() {
     let settings = Settings {
         grid_size: 512,
         default_tickrate_ms: 50,
+        default_zoom: 12.5,
         background_color: egui::Color32::BLACK,
         alive_cell_color: egui::Color32::GOLD,
-        grid_color: egui::Color32::GRAY,
+        grid_color: egui::Color32::DARK_GRAY,
     };
 
     let (sx, rx) = mpsc::channel::<Vec<bool>>();

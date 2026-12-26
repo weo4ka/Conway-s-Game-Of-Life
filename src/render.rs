@@ -41,7 +41,7 @@ impl Gui {
             grid_size: size,
             drawing: false,
             draw_value: true,
-            zoom: 1.0,
+            zoom: settings.default_zoom,
             pan: egui::vec2(0.0, 0.0),
             panning: false,
             pan_start: egui::pos2(0.0, 0.0),
@@ -174,7 +174,7 @@ impl Gui {
 
     fn ensure_texture(&mut self, ui: &mut egui::Ui, rows: usize, cols: usize) -> egui::TextureId {
         if self.texture.is_none() {
-            let pixels = vec![egui::Color32::from_rgb(20, 20, 20); rows * cols];
+            let pixels = vec![self.settings.background_color; rows * cols];
             let image = ColorImage::new([cols, rows], pixels);
             self.texture = Some(ui.ctx().load_texture(
                 "grid",
@@ -221,6 +221,24 @@ impl eframe::App for Gui {
                         .send(Command::ChangeTickrate(self.tickrate_ms))
                         .ok();
                 }
+
+                egui::widgets::color_picker::color_edit_button_srgba(
+                    ui,
+                    &mut self.settings.background_color,
+                    egui::color_picker::Alpha::Opaque,
+                );
+
+                egui::widgets::color_picker::color_edit_button_srgba(
+                    ui,
+                    &mut self.settings.grid_color,
+                    egui::color_picker::Alpha::Opaque,
+                );
+
+                egui::widgets::color_picker::color_edit_button_srgba(
+                    ui,
+                    &mut self.settings.alive_cell_color,
+                    egui::color_picker::Alpha::Opaque,
+                )
             })
         });
 
