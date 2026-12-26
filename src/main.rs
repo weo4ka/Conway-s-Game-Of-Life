@@ -16,11 +16,13 @@ pub enum Command {
     SetCell(usize, usize, bool),
     ChangeTickrate(u64),
     Clear,
+    Step(usize),
 }
 
 pub struct Settings {
     grid_size: usize,
     default_tickrate_ms: u64,
+    default_step_amount: usize,
     default_zoom: f32,
     background_color: egui::Color32,
     alive_cell_color: egui::Color32,
@@ -31,6 +33,7 @@ fn main() {
     let settings = Settings {
         grid_size: 512,
         default_tickrate_ms: 50,
+        default_step_amount: 1,
         default_zoom: 12.5,
         background_color: egui::Color32::BLACK,
         alive_cell_color: egui::Color32::GOLD,
@@ -65,6 +68,16 @@ fn main() {
                     Ok(Command::ChangeTickrate(tickrate)) => {
                         tick = Duration::from_millis(tickrate);
                     }
+                    Ok(Command::Step(amount)) => {
+                        if !paused {
+                            continue;
+                        }
+                        for _ in 0..amount {
+                            grid::tick(&grid, &mut next_grid, settings.grid_size);
+                            mem::swap(&mut grid, &mut next_grid);
+                            sx.send(grid.clone()).ok();
+                        }
+                    }
                     Err(_) => {
                         break;
                     }
@@ -97,7 +110,6 @@ fn main() {
                 rx,
                 cmd_sx,
                 settings.grid_size,
-                settings.default_tickrate_ms,
                 settings,
             )))
         }),

@@ -11,6 +11,7 @@ pub struct Gui {
     reciever: mpsc::Receiver<Vec<bool>>,
     cmd_sender: mpsc::Sender<Command>,
     tickrate_ms: u64,
+    step_count: usize,
     snapshot: Vec<bool>,
     grid_size: usize,
     drawing: bool,
@@ -30,13 +31,13 @@ impl Gui {
         reciever: mpsc::Receiver<Vec<bool>>,
         cmd_sender: mpsc::Sender<Command>,
         size: usize,
-        tickrate_ms: u64,
         settings: Settings,
     ) -> Self {
         Self {
             reciever,
             cmd_sender,
-            tickrate_ms,
+            tickrate_ms: settings.default_tickrate_ms,
+            step_count: settings.default_step_amount,
             snapshot: grid::create_empty_grid(size),
             grid_size: size,
             drawing: false,
@@ -222,6 +223,8 @@ impl eframe::App for Gui {
                         .ok();
                 }
 
+                ui.separator();
+
                 egui::widgets::color_picker::color_edit_button_srgba(
                     ui,
                     &mut self.settings.background_color,
@@ -238,7 +241,18 @@ impl eframe::App for Gui {
                     ui,
                     &mut self.settings.alive_cell_color,
                     egui::color_picker::Alpha::Opaque,
-                )
+                );
+
+                ui.separator();
+                ui.add(
+                    egui::DragValue::new(&mut self.step_count)
+                        .speed(1)
+                        .range(1..=1000),
+                );
+
+                if ui.button("Step").clicked() {
+                    self.cmd_sender.send(Command::Step(self.step_count)).ok();
+                }
             })
         });
 
