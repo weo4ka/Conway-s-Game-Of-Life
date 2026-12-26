@@ -1,31 +1,37 @@
 use std::sync::mpsc;
 
+use egui::{ColorImage, TextureHandle};
+
 use crate::{
-    Command,
-    grid::{self, Cell, CellState},
+    Command, Settings,
+    grid::{self},
 };
 
 pub struct Gui {
-    reciever: mpsc::Receiver<Vec<Cell>>,
+    reciever: mpsc::Receiver<Vec<bool>>,
     cmd_sender: mpsc::Sender<Command>,
     tickrate_ms: u64,
-    snapshot: Vec<Cell>,
+    snapshot: Vec<bool>,
     grid_size: usize,
     drawing: bool,
-    draw_value: CellState,
+    draw_value: bool,
 
     zoom: f32,
     pan: egui::Vec2,
     panning: bool,
     pan_start: egui::Pos2,
+
+    texture: Option<TextureHandle>,
+    settings: Settings,
 }
 
 impl Gui {
     pub fn create_gui(
-        reciever: mpsc::Receiver<Vec<Cell>>,
+        reciever: mpsc::Receiver<Vec<bool>>,
         cmd_sender: mpsc::Sender<Command>,
         size: usize,
         tickrate_ms: u64,
+        settings: Settings,
     ) -> Self {
         Self {
             reciever,
@@ -34,17 +40,43 @@ impl Gui {
             snapshot: grid::create_empty_grid(size),
             grid_size: size,
             drawing: false,
-            draw_value: CellState::Alive,
+            draw_value: true,
             zoom: 1.0,
             pan: egui::vec2(0.0, 0.0),
             panning: false,
             pan_start: egui::pos2(0.0, 0.0),
+            texture: Option::None,
+            settings,
         }
     }
 
     fn draw_grid(&mut self, ui: &mut egui::Ui) {
         let rows = self.grid_size;
         let cols = self.grid_size;
+
+        let tex_id = self.ensure_texture(ui, rows, cols);
+
+        let mut pixels = vec![self.settings.background_color; rows * cols];
+        for y in 0..self.grid_size {
+            for x in 0..self.grid_size {
+                let idx = grid::calculate_index_from_pos(x, y, self.grid_size);
+                pixels[idx] = if self.snapshot[idx] {
+                    self.settings.alive_cell_color
+                } else {
+                    self.settings.background_color
+                };
+            }
+        }
+
+        if let Some(tex) = self.texture.as_mut() {
+            tex.set(
+                ColorImage::new([cols, rows], pixels),
+                egui::TextureOptions {
+                    magnification: egui::TextureFilter::Nearest,
+                    ..Default::default()
+                },
+            );
+        }
 
         // Base cell size: fit the grid to the available area
         let avail = ui.available_size();
@@ -63,10 +95,15 @@ impl Gui {
         let painter = ui.painter();
 
         // Background (slightly larger so pan doesn't reveal the panel bg)
-        painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(20, 20, 20));
+        painter.image(
+            tex_id,
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
 
         // Grid lines
-        let grid_color = egui::Color32::from_hex("#105e5e").unwrap();
+        let grid_color = self.settings.grid_color;
         let stroke = egui::Stroke::new(1.0, grid_color);
         for x in 0..=cols {
             let x = rect.min.x + x as f32 * cell_size;
@@ -83,23 +120,11 @@ impl Gui {
             );
         }
 
-        // Live cells
-        for i in 0..self.snapshot.len() {
-            let cell = self.snapshot.get(i).unwrap();
-            if cell.is_alive() {
-                let cell_rect = egui::Rect::from_min_size(
-                    rect.min + egui::vec2(cell.x as f32, cell.y as f32) * cell_size,
-                    egui::vec2(cell_size - 1.0, cell_size - 1.0),
-                );
-                painter.rect_filled(cell_rect, 0.0, egui::Color32::WHITE);
-            }
-        }
-
         // --- Zoom (scroll wheel) ---
         let scroll = ui.input(|i| i.smooth_scroll_delta());
         if scroll.y != 0.0 {
             let factor = 1.0 + scroll.y * 0.001;
-            self.zoom = (self.zoom * factor).clamp(0.2, 10.0);
+            self.zoom = (self.zoom * factor).clamp(0.2, 20.0);
         }
 
         // --- Pan (middle mouse drag) ---
@@ -125,11 +150,7 @@ impl Gui {
             is_down && ui.input(|i| i.pointer.button_down(egui::PointerButton::Secondary));
 
         if is_primary || is_secondary {
-            let paint_value = if is_primary {
-                CellState::Alive
-            } else {
-                CellState::Dead
-            };
+            let paint_value = is_primary;
             if !self.drawing {
                 self.drawing = true;
                 self.draw_value = paint_value;
@@ -149,6 +170,22 @@ impl Gui {
         } else {
             self.drawing = false;
         }
+    }
+
+    fn ensure_texture(&mut self, ui: &mut egui::Ui, rows: usize, cols: usize) -> egui::TextureId {
+        if self.texture.is_none() {
+            let pixels = vec![egui::Color32::from_rgb(20, 20, 20); rows * cols];
+            let image = ColorImage::new([cols, rows], pixels);
+            self.texture = Some(ui.ctx().load_texture(
+                "grid",
+                image,
+                egui::TextureOptions {
+                    magnification: egui::TextureFilter::Nearest,
+                    ..Default::default()
+                },
+            ))
+        }
+        self.texture.as_ref().unwrap().id()
     }
 }
 

@@ -1,13 +1,11 @@
 use std::{
+    mem,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
-use crate::{
-    grid::{Cell, CellState},
-    render::Gui,
-};
+use crate::{grid::calculate_index_from_pos, render::Gui};
 
 pub mod grid;
 pub mod render;
@@ -15,21 +13,37 @@ pub mod render;
 pub enum Command {
     Pause,
     Resume,
-    SetCell(usize, usize, CellState),
+    SetCell(usize, usize, bool),
     ChangeTickrate(u64),
     Clear,
 }
 
+pub struct Settings {
+    grid_size: usize,
+    default_tickrate_ms: u64,
+    background_color: egui::Color32,
+    alive_cell_color: egui::Color32,
+    grid_color: egui::Color32,
+}
+
 fn main() {
-    let (sx, rx) = mpsc::channel::<Vec<Cell>>();
+    let settings = Settings {
+        grid_size: 512,
+        default_tickrate_ms: 50,
+        background_color: egui::Color32::BLACK,
+        alive_cell_color: egui::Color32::GOLD,
+        grid_color: egui::Color32::GRAY,
+    };
+
+    let (sx, rx) = mpsc::channel::<Vec<bool>>();
     let (cmd_sx, cmd_rx) = mpsc::channel::<Command>();
 
     thread::spawn(move || {
-        let mut grid: Vec<Cell> = Vec::new();
-        let mut paused = false;
+        let mut grid: Vec<bool> = grid::create_empty_grid(settings.grid_size);
+        let mut next_grid: Vec<bool> = grid::create_empty_grid(settings.grid_size);
 
-        grid::create_grid(&mut grid, 128);
-        let mut tick = Duration::from_millis(10);
+        let mut paused = false;
+        let mut tick = Duration::from_millis(settings.default_tickrate_ms);
         let mut next = Instant::now() + tick;
 
         loop {
@@ -39,16 +53,11 @@ fn main() {
                     Ok(Command::Pause) => paused = true,
                     Ok(Command::Resume) => paused = false,
                     Ok(Command::SetCell(x, y, state)) => {
-                        if let Some(c) =
-                            grid.get_mut(grid::calculate_index_from_pos(x, y, 128) as usize)
-                        {
-                            c.state = state
-                        }
+                        grid[calculate_index_from_pos(x, y, settings.grid_size)] = state
                     }
                     Ok(Command::Clear) => {
                         for i in 0..grid.len() {
-                            let c: &mut Cell = grid.get_mut(i).unwrap();
-                            c.state = CellState::Dead
+                            grid[i] = false;
                         }
                     }
                     Ok(Command::ChangeTickrate(tickrate)) => {
@@ -61,7 +70,9 @@ fn main() {
             }
 
             if !paused {
-                grid::tick(&mut grid, 128);
+                grid::tick(&grid, &mut next_grid, settings.grid_size);
+                //Cleanly swap allocated heap between old buf (grid) and new buf (next_grid)
+                mem::swap(&mut grid, &mut next_grid);
             }
 
             let now = Instant::now();
@@ -79,7 +90,15 @@ fn main() {
     if let Err(e) = eframe::run_native(
         "Conway's Game of Life",
         eframe::NativeOptions::default(),
-        Box::new(move |_cc| Ok(Box::new(Gui::create_gui(rx, cmd_sx, 128, 10)))),
+        Box::new(move |_cc| {
+            Ok(Box::new(Gui::create_gui(
+                rx,
+                cmd_sx,
+                settings.grid_size,
+                settings.default_tickrate_ms,
+                settings,
+            )))
+        }),
     ) {
         eprintln!("Error while running window! {e}")
     }
