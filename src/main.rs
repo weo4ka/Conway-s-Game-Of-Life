@@ -1,22 +1,28 @@
 use std::{
-    mem,
+    fs, mem,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
+use directories::ProjectDirs;
+
 use crate::{grid::calculate_index_from_pos, render::Gui};
 
 pub mod grid;
+pub mod io;
 pub mod render;
 
 pub enum Command {
     Pause,
     Resume,
-    SetCell(usize, usize, bool),
+    SetCell(usize, usize, u8),
     ChangeTickrate(u64),
     Clear,
     Step(usize),
+    ClearAndRandomize,
+    Save,
+    Load,
 }
 
 pub struct Settings {
@@ -40,12 +46,19 @@ fn main() {
         grid_color: egui::Color32::DARK_GRAY,
     };
 
-    let (sx, rx) = mpsc::channel::<Vec<bool>>();
+    let (sx, rx) = mpsc::channel::<Vec<u8>>();
     let (cmd_sx, cmd_rx) = mpsc::channel::<Command>();
 
+    let project_dirs = ProjectDirs::from("dev", "weo4ka", "Conway's Game Of Life")
+        .expect("failed to find base dirs");
+
+    if let Err(e) = fs::create_dir_all(project_dirs.data_dir()) {
+        eprintln!("Failed creating save path! {e}");
+    }
+
     thread::spawn(move || {
-        let mut grid: Vec<bool> = grid::create_empty_grid(settings.grid_size);
-        let mut next_grid: Vec<bool> = grid::create_empty_grid(settings.grid_size);
+        let mut grid: Vec<u8> = grid::create_empty_grid(settings.grid_size);
+        let mut next_grid: Vec<u8> = grid::create_empty_grid(settings.grid_size);
 
         let mut paused = false;
         let mut tick = Duration::from_millis(settings.default_tickrate_ms);
@@ -62,7 +75,7 @@ fn main() {
                     }
                     Ok(Command::Clear) => {
                         for i in 0..grid.len() {
-                            grid[i] = false;
+                            grid[i] = 0;
                         }
                     }
                     Ok(Command::ChangeTickrate(tickrate)) => {
@@ -77,6 +90,29 @@ fn main() {
                             mem::swap(&mut grid, &mut next_grid);
                             sx.send(grid.clone()).ok();
                         }
+                    }
+                    Ok(Command::ClearAndRandomize) => {
+                        grid::randomize(&mut next_grid, settings.grid_size);
+                        mem::swap(&mut grid, &mut next_grid);
+                        sx.send(grid.clone()).ok();
+                    }
+                    Ok(Command::Save) => {
+                        if let Err(e) = io::write_save(
+                            &grid,
+                            project_dirs.data_dir().join("save.dat").as_path(),
+                        ) {
+                            eprintln!("Failed saving game data! {e}");
+                        }
+                    }
+                    Ok(Command::Load) => {
+                        if let Err(e) = io::read_save(
+                            project_dirs.data_dir().join("save.dat").as_path(),
+                            &mut next_grid,
+                        ) {
+                            eprintln!("Failed loading game data! {e}");
+                        }
+
+                        mem::swap(&mut grid, &mut next_grid);
                     }
                     Err(_) => {
                         break;

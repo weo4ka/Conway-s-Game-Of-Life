@@ -8,14 +8,14 @@ use crate::{
 };
 
 pub struct Gui {
-    reciever: mpsc::Receiver<Vec<bool>>,
+    reciever: mpsc::Receiver<Vec<u8>>,
     cmd_sender: mpsc::Sender<Command>,
     tickrate_ms: u64,
     step_count: usize,
-    snapshot: Vec<bool>,
+    snapshot: Vec<u8>,
     grid_size: usize,
     drawing: bool,
-    draw_value: bool,
+    draw_value: u8,
 
     zoom: f32,
     pan: egui::Vec2,
@@ -28,7 +28,7 @@ pub struct Gui {
 
 impl Gui {
     pub fn create_gui(
-        reciever: mpsc::Receiver<Vec<bool>>,
+        reciever: mpsc::Receiver<Vec<u8>>,
         cmd_sender: mpsc::Sender<Command>,
         size: usize,
         settings: Settings,
@@ -41,7 +41,7 @@ impl Gui {
             snapshot: grid::create_empty_grid(size),
             grid_size: size,
             drawing: false,
-            draw_value: true,
+            draw_value: 1,
             zoom: settings.default_zoom,
             pan: egui::vec2(0.0, 0.0),
             panning: false,
@@ -61,7 +61,7 @@ impl Gui {
         for y in 0..self.grid_size {
             for x in 0..self.grid_size {
                 let idx = grid::calculate_index_from_pos(x, y, self.grid_size);
-                pixels[idx] = if self.snapshot[idx] {
+                pixels[idx] = if self.snapshot[idx] == 1 {
                     self.settings.alive_cell_color
                 } else {
                     self.settings.background_color
@@ -151,7 +151,7 @@ impl Gui {
             is_down && ui.input(|i| i.pointer.button_down(egui::PointerButton::Secondary));
 
         if is_primary || is_secondary {
-            let paint_value = is_primary;
+            let paint_value = if is_primary { 1 } else { 0 };
             if !self.drawing {
                 self.drawing = true;
                 self.draw_value = paint_value;
@@ -211,6 +211,9 @@ impl eframe::App for Gui {
                 if ui.button("Clear").clicked() {
                     self.cmd_sender.send(Command::Clear).ok();
                 }
+                if ui.button("Randomize").clicked() {
+                    self.cmd_sender.send(Command::ClearAndRandomize).ok();
+                }
 
                 let response = ui.add(
                     egui::DragValue::new(&mut self.tickrate_ms)
@@ -252,6 +255,15 @@ impl eframe::App for Gui {
 
                 if ui.button("Step").clicked() {
                     self.cmd_sender.send(Command::Step(self.step_count)).ok();
+                }
+
+                ui.separator();
+                if ui.button("Save").clicked() {
+                    self.cmd_sender.send(Command::Save).ok();
+                }
+
+                if ui.button("Load").clicked() {
+                    self.cmd_sender.send(Command::Load).ok();
                 }
             })
         });
